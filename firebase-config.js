@@ -2,7 +2,7 @@
 window.PLAYCHESS_FIREBASE_CONFIG = {
   apiKey: "AIzaSyCZq7UKpBXKJ7ybbMgLaD3sGpNx0cHVbV0",
   authDomain: "chess-85f51.firebaseapp.com",
-  databaseURL: "databaseURL: "https://chess-85f51-default-rtdb.firebaseio.com",
+  databaseURL:"https://chess-85f51-default-rtdb.firebaseio.com",
   projectId: "chess-85f51",
   storageBucket: "chess-85f51.firebasestorage.app",
   messagingSenderId: "464646238114",
