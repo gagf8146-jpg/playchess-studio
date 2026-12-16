@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PlayChess Studio — Шахматы Онлайн</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- Firebase SDK (compat для простого подключения без сборщика) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <!-- chess.js (с резервным локальным движком в app.js, если CDN недоступен) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+</head>
+<body>
+  <!-- ЭКРАН ОБЯЗАТЕЛЬНОГО ВХОДА ЧЕРЕЗ GOOGLE -->
+  <div id="authGate" class="auth-gate">
+    <div class="auth-card">
+      <div class="brand-badge">♟ PLAYCHESS STUDIO</div>
+      <h1>Вход в аккаунт</h1>
+      <p class="auth-sub">
+        Вход через Google обязателен — по нему сохраняются твой профиль, рейтинг ELO, титул,
+        результаты пробной катки и комнаты в онлайне.
+      </p>
+
+      <div id="configWarning" class="warn-box hidden">
+        <strong>Внимание:</strong> в <code>firebase-config.js</code> ещё не подставлены твои реальные ключи Firebase.
+        Включён локальный режим проверки (для реального окна выбора аккаунта Google и облачной базы заполни <code>firebase-config.js</code>).
+      </div>
+
+      <button id="googleSignInBtn" class="btn-google" type="button">
+        <span class="g-icon">G</span>
+        <span>Войти через Google</span>
+      </button>
+
+      <div id="localDemoAccountBox" class="demo-box hidden">
+        <div class="demo-title">Локальный тестовый вход (пока не настроен Firebase):</div>
+        <div class="demo-row">
+          <input id="demoNameInput" type="text" placeholder="Твоё имя" value="Игрок" />
+          <input id="demoEmailInput" type="email" placeholder="email@gmail.com" value="player.chess@gmail.com" />
+          <button id="demoLoginBtn" class="btn-secondary" type="button">Войти локально</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ОСНОВНОЙ ИНТЕРФЕЙС ПРИЛОЖЕНИЯ -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo">♟ <span>PlayChess</span> Studio</div>
+        <nav class="mode-tabs" id="modeTabs">
+          <button class="tab-btn active" data-mode="placement" id="tabPlacement">Пробная катка</button>
+          <button class="tab-btn" data-mode="bots" id="tabBots">Боты (100–3200)</button>
+          <button class="tab-btn" data-mode="online" id="tabOnline">Онлайн / Друзья</button>
+          <button class="tab-btn" data-mode="puzzles" id="tabPuzzles">Задачи</button>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <div class="user-pill" id="userPill">
+          <img id="userAvatar" src="" alt="avatar" class="avatar-sm" />
+          <div class="user-meta">
+            <span id="userName" class="user-name">Игрок</span>
+            <span id="userRatingBadge" class="user-rating">100 ELO • Новичок</span>
+          </div>
+        </div>
+        <button id="openSettingsBtn" class="btn-ghost" type="button" title="Настройки">⚙️</button>
+        <button id="openOwnerBtn" class="btn-ghost" type="button" title="Панель владельца">🛡️</button>
+        <button id="logoutBtn" class="btn-ghost" type="button" title="Выйти">Выйти</button>
+      </div>
+    </header>
+
+    <!-- БАННЕР ОБЯЗАТЕЛЬНОЙ ПРОБНОЙ КАТКИ -->
+    <div id="placementBanner" class="placement-banner hidden">
+      <span>
+        <strong>Обязательная пробная катка:</strong> сыграй пробную партию против адаптивного соперника, чтобы система точно определила твой стартовый рейтинг ELO и титул.
+      </span>
+      <button id="startPlacementBtn" class="btn-primary" type="button">Начать пробную катку</button>
+    </div>
+
+    <main class="workspace">
+      <!-- ЛЕВАЯ КОЛОНКА: ДОСКА И ШКАЛА ОЦЕНКИ -->
+      <section class="board-column">
+        <div class="player-bar" id="topPlayerBar">
+          <div class="player-info">
+            <span id="oppTitle" class="title-tag">BOT</span>
+            <strong id="oppName">Соперник</strong>
+            <span id="oppRating" class="rating-tag">700</span>
+          </div>
+          <div id="topClock" class="clock">05:00</div>
+        </div>
+
+        <div class="board-stage">
+          <div id="evalBar" class="eval-bar" title="Оценка позиции">
+            <div id="evalFillWhite" class="eval-fill-white" style="height: 50%;"></div>
+            <span id="evalText" class="eval-text">0.0</span>
+          </div>
+
+          <div class="board-wrapper">
+            <div id="chessboard" class="chessboard" aria-label="Шахматная доска"></div>
+            <svg id="arrowOverlay" class="arrow-overlay" viewBox="0 0 800 800"></svg>
+          </div>
+        </div>
+
+        <div class="player-bar" id="bottomPlayerBar">
+          <div class="player-info">
+            <span id="myTitle" class="title-tag">NOV</span>
+            <strong id="myName">Вы</strong>
+            <span id="myRating" class="rating-tag">100</span>
+          </div>
+          <div id="bottomClock" class="clock active-clock">05:00</div>
+        </div>
+
+        <div class="board-controls">
+          <button id="hintBtn" class="btn-accent" type="button">💡 Подсказка</button>
+          <button id="flipBtn" class="btn-secondary" type="button">🔄 Перевернуть</button>
+          <button id="resignBtn" class="btn-secondary" type="button">🏳️ Сдаться</button>
+          <button id="rematchBtn" class="btn-primary" type="button">⚡ Новая партия</button>
+        </div>
+        <div id="statusLine" class="status-line">Готов к игре.</div>
+      </section>
+
+      <!-- ПРАВАЯ КОЛОНКА: ПАНЕЛЬ РЕЖИМА, ИСТОРИЯ ХОДОВ И ЛОББИ -->
+      <aside class="side-column">
+        <!-- Панель ботов (100 - 3200) -->
+        <div id="panelBots" class="card mode-panel hidden">
+          <h3>Выбор бота (100–3200 ELO)</h3>
+          <div class="bot-grid" id="botList"></div>
+        </div>
+
+        <!-- Панель онлайна / друзей -->
+        <div id="panelOnline" class="card mode-panel hidden">
+          <h3>Онлайн-матчи и друзья</h3>
+          <div class="time-row" id="timeControlRow">
+            <button class="chip active" data-tc="180+2">Блиц 3+2</button>
+            <button class="chip" data-tc="600+0">Рапид 10:00</button>
+            <button class="chip" data-tc="60+0">Пуля 1:00</button>
+          </div>
+          <div class="online-actions">
+            <button id="createRoomBtn" class="btn-primary" type="button">Создать комнату по коду</button>
+            <div class="join-row">
+              <input id="roomCodeInput" type="text" placeholder="Код комнаты (напр. A1B2C3)" maxlength="8" />
+              <button id="joinRoomBtn" class="btn-secondary" type="button">Войти</button>
+            </div>
+            <button id="matchmakeBtn" class="btn-accent" type="button">🎯 Автоподбор по ELO</button>
+          </div>
+          <div id="roomInfoBox" class="room-info hidden">
+            <div>Код комнаты: <strong id="activeRoomCode">---</strong></div>
+            <div id="roomStatusText">Ожидание второго игрока...</div>
+          </div>
+        </div>
+
+        <!-- Панель задач -->
+        <div id="panelPuzzles" class="card mode-panel hidden">
+          <h3>Тактические задачи</h3>
+          <p class="muted" id="puzzlePrompt">Найдите сильнейший ход за текущую сторону.</p>
+          <button id="nextPuzzleBtn" class="btn-secondary" type="button">Следующая задача</button>
+        </div>
+
+        <!-- Карточка пробной катки -->
+        <div id="panelPlacement" class="card mode-panel">
+          <h3>Калибровка ELO (Пробная катка)</h3>
+          <p class="muted">
+            Сыграйте пробную партию. Итоговый ELO (100–3200) и титул рассчитываются по результату, уровню соперника, точности ходов и отсутствию зевков.
+          </p>
+          <div id="placementSummary" class="muted">Статус: требуется прохождение пробной катки.</div>
+        </div>
+
+        <!-- История ходов -->
+        <div class="card moves-card">
+          <div class="card-header-row">
+            <h3>История ходов</h3>
+            <span id="moveCountBadge" class="badge">0 ходов</span>
+          </div>
+          <div id="movesList" class="moves-list"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО НАСТРОЕК -->
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Настройки доски и интерфейса</h3>
+        <button class="close-modal" data-close="settingsModal" type="button">✕</button>
+      </div>
+      <label class="setting-row">
+        <span>Тема доски</span>
+        <select id="boardThemeSelect">
+          <option value="green">Изумрудная (Chess-стиль)</option>
+          <option value="blue">Классическая синяя</option>
+          <option value="wood">Тёплое дерево</option>
+          <option value="slate">Тёмный сланец</option>
+        </select>
+      </label>
+      <label class="setting-row">
+        <span>Показывать стрелки подсказок и ходов</span>
+        <input type="checkbox" id="showArrowsToggle" checked />
+      </label>
+      <label class="setting-row">
+        <span>Показывать шкалу оценки</span>
+        <input type="checkbox" id="showEvalToggle" checked />
+      </label>
+      <label class="setting-row">
+        <span>Звуковые эффекты</span>
+        <input type="checkbox" id="soundToggle" checked />
+      </label>
+      <label class="setting-row">
+        <span>Авто-ферзь при превращении пешки</span>
+        <input type="checkbox" id="autoQueenToggle" checked />
+      </label>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО ПАНЕЛИ ВЛАДЕЛЬЦА -->
+  <div id="ownerModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Панель владельца</h3>
+        <button class="close-modal" data-close="ownerModal" type="button">✕</button>
+      </div>
+
+      <div id="ownerLockBox">
+        <p class="muted">Введите PIN-код для доступа к панели управления (требуется при каждом открытии).</p>
+        <div class="join-row">
+          <input id="ownerPinInput" type="password" inputmode="numeric" placeholder="Введите PIN" />
+          <button id="ownerUnlockBtn" class="btn-primary" type="button">Открыть</button>
+        </div>
+        <div id="ownerError" class="error-text hidden">Неверный PIN-код.</div>
+      </div>
+
+      <div id="ownerControlsBox" class="hidden">
+        <label class="setting-row">
+          <span>Безлимитные подсказки в любом режиме</span>
+          <input type="checkbox" id="ownerUnlimitedHints" />
+        </label>
+        <div class="setting-row">
+          <span>Установить свой ELO (100–3200)</span>
+          <div class="join-row compact">
+            <input id="ownerEloInput" type="number" min="100" max="3200" step="10" />
+            <button id="ownerApplyEloBtn" class="btn-secondary" type="button">Применить</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>Сбросить статус пробной катки</span>
+          <button id="ownerResetPlacementBtn" class="btn-secondary" type="button">Сбросить</button>
+        </div>
+        <button id="ownerLockBtn" class="btn-ghost full-w" type="button">Заблокировать панель</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="firebase-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
